@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ENGY COMMUNITY</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#070b16;color:#f2f7ff;font-family:Arial,sans-serif}
+header{padding:22px 7%;border-bottom:1px solid #16445b;display:flex;justify-content:space-between;flex-wrap:wrap}
+a{color:#00c8ff;text-decoration:none}
+main{max-width:1050px;margin:auto;padding:35px 6%}
+h1,h2,h3{color:#00c8ff}
+p{color:#aab5c9;line-height:1.7}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px}
+.card{background:#101a2c;border:1px solid #19445b;border-radius:12px;padding:20px;margin:18px 0}
+input,textarea,select{width:100%;padding:12px;margin:8px 0;background:#080f1e;color:white;border:1px solid #29445e;border-radius:6px}
+textarea{min-height:100px}
+button{padding:12px 18px;margin:5px 3px;background:#00c8ff;color:#06101b;border:0;border-radius:6px;font-weight:bold;cursor:pointer}
+button.secondary{background:transparent;color:#00c8ff;border:1px solid #00c8ff}
+.item{padding:14px;margin:12px 0;background:#080f1e;border-left:3px solid #00c8ff;border-radius:6px}
+#status{color:#67f5bd}
+#messages{max-height:280px;overflow:auto}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+<strong>ENGY COMMUNITY</strong>
+<a href="hell.html">← BACK TO ENGY</a>
+</header>
+<main>
+<h1>ENGY COMMUNITY</h1>
+<p>A place to share electronics, programming, AI and robotics knowledge.</p>
+<p id="status">Connecting...</p>
+
+<div class="grid">
+<section class="card" id="auth">
+<h3>Member Access</h3>
+<input id="email" type="email" placeholder="Email">
+<input id="password" type="password" placeholder="Password">
+<input id="name" placeholder="Display name (new accounts)">
+<button onclick="signUp()">CREATE ACCOUNT</button>
+<button class="secondary" onclick="signIn()">SIGN IN</button>
+<button class="secondary" onclick="signOut()">SIGN OUT</button>
+</section>
+
+<section class="card hidden" id="contribute">
+<h3>Share a Contribution</h3>
+<input id="title" maxlength="100" placeholder="Title">
+<select id="category">
+<option>Electronics</option><option>Programming</option>
+<option>Artificial Intelligence</option><option>Robotics</option>
+<option>Ideas</option><option>Other</option>
+</select>
+<textarea id="content" maxlength="3000" placeholder="Share your knowledge..."></textarea>
+<button onclick="submitContribution()">SUBMIT FOR REVIEW</button>
+</section>
+</div>
+
+<section class="card">
+<h2>Approved Contributions</h2>
+<div id="contributions">Loading...</div>
+</section>
+
+<section class="card">
+<h2>Community Chat</h2>
+<div id="messages">Sign in to view messages.</div>
+<textarea id="chatInput" maxlength="1500" placeholder="Write a message..."></textarea>
+<button onclick="sendMessage()">SEND MESSAGE</button>
+<button class="secondary" onclick="loadMessages()">REFRESH CHAT</button>
+</section>
+
+<section class="card hidden" id="admin">
+<h2>Admin Panel</h2>
+<div id="pending">Admin review area</div>
+</section>
+</main>
+
+<script>
+const SUPABASE_URL = "https://uqnqnrmsprdgcimdoeqv.supabase.co";
+const SUPABASE_KEY = "sb_publishable_8DQ_wO4HSIubdq0edLC2_g_mcI9Aofb";
+const ADMIN_ID = "2d15eb18-1530-4c99-a307-1fabfec09588";
+
+let db = null;
+let currentUser = null;
+
+const status = text => document.getElementById("status").textContent = text;
+
+function setup() {
+  if (SUPABASE_KEY.includes("PASTE_")) {
+    status("Add your Supabase Publishable key to connect.");
+    document.getElementById("contributions").textContent = "Waiting for Supabase connection.";
+    return;
+  }
+
+  db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+  db.auth.onAuthStateChange((_event, session) => {
+    currentUser = session?.user || null;
+    updateUI();
+  });
+
+  db.auth.getSession().then(({data}) => {
+    currentUser = data.session?.user || null;
+    updateUI();
+    loadContributions();
+  });
+}
+
+function updateUI() {
+  const signedIn = !!currentUser;
+  document.getElementById("auth").classList.toggle("hidden", signedIn);
+  document.getElementById("contribute").classList.toggle("hidden", !signedIn);
+  document.getElementById("admin").classList.toggle("hidden",
+    !signedIn || currentUser.id !== ADMIN_ID);
+
+  status(signedIn ? "Signed in: " + currentUser.email : "Browsing as visitor.");
+  loadContributions();
+  if (signedIn) loadMessages();
+  if (signedIn && currentUser.id === ADMIN_ID) loadPending();
+}
+
+async function signUp() {
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value;
+  const name = document.getElementById("name").value.trim();
+
+  if (!email || password.length < 8 || name.length < 2 || name.length > 40)
+    return status("Enter a valid email, password (8+), and name (2–40).");
+const {error} = await db.auth.signUp({
+  email,
+  password,
+  options: {
+    data: {display_name:name},
+    emailRedirectTo: "https://engineer-mohammed-ahmed.github.io/engy/community.html"
+  }
+});
+
+  status(error ? error.message : "Account created. Check your email if confirmation is required.");
+}
+
+async function signIn() {
+  const {error} = await db.auth.signInWithPassword({
+    email:document.getElementById("email").value.trim(),
+    password:document.getElementById("password").value
+  });
+  status(error ? error.message : "Signed in.");
+}
+
+async function signOut() {
+  const {error} = await db.auth.signOut();
+  status(error ? error.message : "Signed out.");
+}
+
+async function submitContribution() {
+  if (!currentUser) return status("Sign in first.");
+  const title = document.getElementById("title").value.trim();
+  const content = document.getElementById("content").value.trim();
+  const category = document.getElementById("category").value;
+
+  if (title.length < 3 || content.length < 10)
+    return status("Title needs 3+ characters and content 10+.");
+
+  const {error} = await db.from("community_contributions").insert({
+    author_id:currentUser.id, title, content, category, status:"pending"
+  });
+  status(error ? error.message : "Submitted! Waiting for admin approval.");
+  if (!error) {
+    document.getElementById("title").value = "";
+    document.getElementById("content").value = "";
+  }
+}
+
+async function loadContributions() {
+  if (!db) return;
+  const box = document.getElementById("contributions");
+  const {data,error} = await db.from("community_contributions")
+    .select("id,author_name,category,title,content")
+    .eq("status","approved").order("created_at",{ascending:false}).limit(50);
+
+  box.replaceChildren();
+  if (error) { box.textContent = error.message; return; }
+  if (!data.length) { box.textContent = "No approved contributions yet."; return; }
+
+  data.forEach(item => {
+    const div = document.createElement("article");
+    div.className = "item";
+    const h = document.createElement("h3");
+    h.textContent = item.title;
+    const p = document.createElement("p");
+    p.textContent = item.category + " · " + item.author_name;
+    const body = document.createElement("p");
+    body.textContent = item.content;
+    div.append(h,p,body);
+    box.append(div);
+  });
+}
+
+async function loadMessages() {
+  if (!currentUser || !db) return;
+  const box = document.getElementById("messages");
+  const {data,error} = await db.from("community_messages")
+    .select("sender_name,message,created_at")
+    .order("created_at",{ascending:true}).limit(100);
+
+  box.replaceChildren();
+  if (error) { box.textContent = error.message; return; }
+  data.forEach(item => {
+    const p = document.createElement("p");
+    p.textContent = item.sender_name + ": " + item.message;
+    box.append(p);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+
+async function sendMessage() {
+  if (!currentUser) return status("Sign in to use chat.");
+  const message = document.getElementById("chatInput").value.trim();
+  if (!message) return;
+
+  const {error} = await db.from("community_messages").insert({
+    sender_id:currentUser.id,message
+  });
+  if (error) status(error.message);
+  else {
+    document.getElementById("chatInput").value = "";
+    loadMessages();
+  }
+}
+
+async function loadPending() {
+  if (!currentUser || currentUser.id !== ADMIN_ID) return;
+  const box = document.getElementById("pending");
+  const {data,error} = await db.from("community_contributions")
+    .select("id,title,content,category,author_name")
+    .eq("status","pending").order("created_at");
+
+  box.replaceChildren();
+  if (error) { box.textContent = error.message; return; }
+  if (!data.length) { box.textContent = "No pending contributions."; return; }
+
+  data.forEach(item => {
+    const div = document.createElement("article");
+    div.className = "item";
+    const h = document.createElement("h3");
+    h.textContent = item.title + " · " + item.author_name;
+    const p = document.createElement("p");
+    p.textContent = item.category + ": " + item.content;
+    const yes = document.createElement("button");
+    yes.textContent = "APPROVE";
+    yes.onclick = () => review(item.id,"approved");
+    const no = document.createElement("button");
+    no.textContent = "REJECT";
+    no.className = "secondary";
+    no.onclick = () => review(item.id,"rejected");
+    div.append(h,p,yes,no);
+    box.append(div);
+  });
+}
+
+async function review(id,result) {
+  if (!currentUser || currentUser.id !== ADMIN_ID) return;
+  const {error} = await db.from("community_contributions")
+    .update({status:result}).eq("id",id);
+  status(error ? error.message : "Contribution " + result + ".");
+  if (!error) { loadPending(); loadContributions(); }
+}
+
+setup();
+</script>
+</body>
+</html>
